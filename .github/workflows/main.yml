@@ -1,0 +1,46 @@
+# Compila FreeflowCombat.dll (SE 1.5.97 y AE) en GitHub Actions.
+# Ruta en el repositorio: .github/workflows/compilar-freeflow.yml
+# La carpeta Source/ del mod debe estar en la raiz del repositorio.
+name: Compilar FreeflowCombat
+
+on:
+  workflow_dispatch:
+    inputs:
+      commonlib:
+        description: "Commit de CommonLibSSE-NG (ver Source/BUILDING.md)"
+        default: "6ef06fb40fc475680f188469f83a162ac64b5039"
+
+jobs:
+  compilar:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar Source
+        shell: cmd
+        run: if not exist Source\CMakeLists.txt (echo Falta Source\CMakeLists.txt & exit /b 1)
+
+      - name: Descargar CommonLibSSE-NG
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commonlib }}
+        run: |
+          git clone https://github.com/alandtse/CommonLibSSE-NG.git CommonLibSSE-NG
+          git -C CommonLibSSE-NG checkout "$COMMIT"
+          git -C CommonLibSSE-NG submodule update --init --recursive
+
+      - name: Configurar y compilar
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          cmake -S Source -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER=clang-cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL "-DCOMMONLIB_DIR=%GITHUB_WORKSPACE:\=/%/CommonLibSSE-NG" "-DCMAKE_TOOLCHAIN_FILE=%VCPKG_INSTALLATION_ROOT:\=/%/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md || exit /b 1
+          cmake --build build --target FreeflowCombat || exit /b 1
+
+      - name: Guardar la DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeflowCombat-dll
+          path: build/**/FreeflowCombat.dll
+          if-no-files-found: error
